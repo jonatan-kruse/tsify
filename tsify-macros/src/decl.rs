@@ -4,7 +4,7 @@ use std::{fmt::Display, vec};
 use crate::comments::clean_comments;
 use crate::{
     comments::write_doc_comments,
-    typescript::{TsType, TsTypeElement, TsTypeLit, TsTypeRef, TsTypeRefSource},
+    typescript::{indent_lines, TsType, TsTypeElement, TsTypeLit, TsTypeRef, TsTypeRefSource},
 };
 
 #[derive(Debug, Clone)]
@@ -14,17 +14,6 @@ pub struct TsTypeAliasDecl {
     pub type_params: Vec<String>,
     pub type_ann: TsType,
     pub comments: Vec<String>,
-}
-
-impl TsTypeAliasDecl {
-    pub fn to_string_with_indent(&self, indent: usize) -> String {
-        let out = self.to_string();
-        let indent_str = " ".repeat(indent);
-        out.split('\n')
-            .map(|line| format!("{}{}", indent_str, line))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
 }
 
 impl Display for TsTypeAliasDecl {
@@ -82,7 +71,7 @@ impl Display for TsInterfaceDecl {
             let members = self
                 .body
                 .iter()
-                .map(|elem| format!("\n{};", elem.to_string_with_indent(4)))
+                .map(|elem| format!("\n{};", indent_lines(&elem.to_string(), 4)))
                 .collect::<Vec<_>>()
                 .join("");
 
@@ -248,7 +237,7 @@ impl Display for TsEnumDecl {
                             .prefix_type_refs(&prefix, &self.type_params),
                         comments: elem.comments.clone(),
                     })
-                    .map(|elem| format!("\n{}", elem.to_string_with_indent(4)))
+                    .map(|elem| format!("\n{}", indent_lines(&elem.to_string(), 4)))
                     .collect::<Vec<_>>()
                     .join("");
 
@@ -295,6 +284,74 @@ impl Display for TsEnumDecl {
     }
 }
 
+#[derive(Debug)]
+pub struct TsValueEnumDecl {
+    pub id: String,
+    pub members: Vec<TsValueEnumMember>,
+    pub comments: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct TsValueEnumMember {
+    pub rust_variant_name: String,
+    pub serialized_name: String,
+    pub comments: Vec<String>,
+}
+
+impl Display for TsValueEnumMember {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write_doc_comments(f, &self.comments)?;
+
+        write!(
+            f,
+            "{} = \"{}\",",
+            self.rust_variant_name, self.serialized_name
+        )
+    }
+}
+
+impl Display for TsValueEnumDecl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write_doc_comments(f, &self.comments)?;
+
+        write!(f, "export enum {}", self.id)?;
+
+        if self.members.is_empty() {
+            write!(f, " {{}}")
+        } else {
+            let members = self
+                .members
+                .iter()
+                .map(|member| format!("\n{}", indent_lines(&member.to_string(), 4)))
+                .collect::<Vec<_>>()
+                .join("");
+
+            write!(f, " {{{members}\n}}")
+        }
+    }
+}
+
+impl TsValueEnumDecl {
+    pub fn to_js_module_exporting_runtime_object(&self) -> String {
+        let properties = self
+            .members
+            .iter()
+            .map(|member| {
+                format!(
+                    "{}: \"{}\"",
+                    member.rust_variant_name, member.serialized_name
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        format!(
+            "export const {} = Object.freeze({{ {} }});",
+            self.id, properties
+        )
+    }
+}
+
 /// A typescript type declaration. For example `type Foo = string;`
 /// or `interface Bar { baz: number; }`
 #[allow(clippy::enum_variant_names)]
@@ -302,6 +359,7 @@ pub enum Decl {
     TsTypeAlias(TsTypeAliasDecl),
     TsInterface(TsInterfaceDecl),
     TsEnum(TsEnumDecl),
+    TsValueEnum(TsValueEnumDecl),
 }
 
 impl Decl {
@@ -310,6 +368,7 @@ impl Decl {
             Decl::TsTypeAlias(decl) => &decl.id,
             Decl::TsInterface(decl) => &decl.id,
             Decl::TsEnum(decl) => &decl.id,
+            Decl::TsValueEnum(decl) => &decl.id,
         }
     }
 }
@@ -320,6 +379,7 @@ impl Display for Decl {
             Decl::TsTypeAlias(decl) => decl.fmt(f),
             Decl::TsInterface(decl) => decl.fmt(f),
             Decl::TsEnum(decl) => decl.fmt(f),
+            Decl::TsValueEnum(decl) => decl.fmt(f),
         }
     }
 }

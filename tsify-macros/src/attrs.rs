@@ -19,6 +19,8 @@ pub struct TsifyContainerAttrs {
     pub namespace: bool,
     /// Information about how the type should be serialized.
     pub ty_config: TypeGenerationConfig,
+    /// Whether the type should be serialized as a value enum.
+    pub value_enum: bool,
 
     /// Span of the `into_wasm_abi` attribute, if present.
     pub into_wasm_abi_span: Option<Span>,
@@ -62,6 +64,7 @@ impl TsifyContainerAttrs {
             from_wasm_abi_span: None,
             into_wasm_abi_span: None,
             namespace: false,
+            value_enum: false,
             ty_config: TypeGenerationConfig::default(),
         };
 
@@ -135,6 +138,17 @@ impl TsifyContainerAttrs {
                     return Ok(());
                 }
 
+                if meta.path.is_ident("value_enum") {
+                    if !matches!(input.data, syn::Data::Enum(_)) {
+                        return Err(meta.error("#[tsify(value_enum)] can only be used on enums"));
+                    }
+                    if attrs.value_enum {
+                        return Err(meta.error("duplicate attribute"));
+                    }
+                    attrs.value_enum = true;
+                    return Ok(());
+                }
+
                 if meta.path.is_ident("type_prefix") {
                     if attrs.ty_config.type_prefix.is_some() {
                         return Err(meta.error("duplicate attribute"));
@@ -192,7 +206,7 @@ impl TsifyContainerAttrs {
                     return Ok(());
                 }
 
-                Err(meta.error("unsupported tsify attribute, expected one of `type`, `type_params`, `rename`, `into_wasm_abi`, `from_wasm_abi`, `namespace`, `type_prefix`, `type_suffix`, `missing_as_null`, `hashmap_as_object`, `large_number_types_as_bigints`"))
+                Err(meta.error("unsupported tsify attribute, expected one of `type`, `type_params`, `rename`, `into_wasm_abi`, `from_wasm_abi`, `namespace`, `type_prefix`, `type_suffix`, `missing_as_null`, `hashmap_as_object`, `large_number_types_as_bigints`, or `value_enum`"))
             })?;
         }
 

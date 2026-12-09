@@ -33,15 +33,12 @@ pub struct TsTypeElement {
     pub comments: Vec<String>,
 }
 
-impl TsTypeElement {
-    pub fn to_string_with_indent(&self, indent: usize) -> String {
-        let out = self.to_string();
-        let indent_str = " ".repeat(indent);
-        out.split('\n')
-            .map(|line| format!("{}{}", indent_str, line))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
+pub fn indent_lines(text: &str, indent: usize) -> String {
+    let indent_str = " ".repeat(indent);
+    text.split('\n')
+        .map(|line| format!("{}{}", indent_str, line))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 impl Display for TsTypeElement {
