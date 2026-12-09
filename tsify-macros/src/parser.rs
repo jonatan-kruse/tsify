@@ -4,12 +4,15 @@ use serde_derive_internals::{
     ast::{Data, Field, Style, Variant},
     attr::TagType,
 };
+use syn::ext::IdentExt;
 
 use crate::{
     attrs::TsifyFieldAttrs,
     comments::extract_doc_comments,
     container::Container,
-    decl::{Decl, TsEnumDecl, TsInterfaceDecl, TsTypeAliasDecl},
+    decl::{
+        Decl, TsEnumDecl, TsInterfaceDecl, TsTypeAliasDecl, TsValueEnumDecl, TsValueEnumMember,
+    },
     typescript::{TsType, TsTypeElement, TsTypeLit, TypeContext},
 };
 
@@ -66,6 +69,9 @@ impl<'a> Parser<'a> {
         } else {
             match self.container.serde_data() {
                 Data::Struct(style, ref fields) => self.parse_struct(*style, fields),
+                Data::Enum(ref variants) if self.container.attrs.value_enum => {
+                    self.parse_value_enum(variants)
+                }
                 Data::Enum(ref variants) => self.parse_enum(variants),
             }
         }
@@ -315,6 +321,39 @@ impl<'a> Parser<'a> {
             type_params: relevant_type_params,
             members,
             namespace: self.container.attrs.namespace,
+            comments: extract_doc_comments(&self.container.serde_container.original.attrs),
+        })
+    }
+
+    fn parse_value_enum(&self, variants: &[Variant]) -> Decl {
+        let serialized_variants = variants
+            .iter()
+            .filter(|v| !v.attrs.skip_serializing() && !v.attrs.skip_deserializing())
+            .collect::<Vec<_>>();
+
+        // Check that all variants are unit variants, otherwise emit an error.
+        serialized_variants
+            .iter()
+            .filter(|variant| !matches!(variant.style, Style::Unit))
+            .for_each(|variant| {
+                self.container.syn_error(syn::Error::new_spanned(
+                    variant.original,
+                    "#[tsify(value_enum)] requires every variant to be a unit variant",
+                ));
+            });
+
+        let members = serialized_variants
+            .iter()
+            .map(|variant| TsValueEnumMember {
+                rust_variant_name: variant.ident.unraw().to_string(),
+                serialized_name: variant.attrs.name().serialize_name().to_owned(),
+                comments: extract_doc_comments(&variant.original.attrs),
+            })
+            .collect();
+
+        Decl::TsValueEnum(TsValueEnumDecl {
+            id: self.container.declaration_name(),
+            members,
             comments: extract_doc_comments(&self.container.serde_container.original.attrs),
         })
     }

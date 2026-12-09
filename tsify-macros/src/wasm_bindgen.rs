@@ -1,10 +1,14 @@
 use proc_macro2::Span;
 use proc_macro2::TokenStream;
+use quote::format_ident;
 use quote::quote;
 use quote::quote_spanned;
 use syn::parse_quote;
 
-use crate::{container::Container, decl::Decl};
+use crate::{
+    container::Container,
+    decl::{Decl, TsValueEnumDecl},
+};
 
 fn mark_deprecated(span: Span, note: &str) -> TokenStream {
     quote_spanned!(span =>
@@ -69,6 +73,11 @@ pub fn expand(cont: &Container, decl: Decl) -> TokenStream {
             mark_deprecated(span, "into_wasm_abi/from_wasm_abi are deprecated as they cause memory leaks (https://github.com/madonoharu/tsify/issues/65). Consider using `tsify::Ts` instead.")
         });
 
+    let value_enum_runtime_export = match &decl {
+        Decl::TsValueEnum(value_enum) => Some(expand_value_enum_runtime_export(cont, value_enum)),
+        Decl::TsTypeAlias(_) | Decl::TsInterface(_) | Decl::TsEnum(_) => None,
+    };
+
     let typescript_type = decl.id();
 
     let missing_as_null = attrs.ty_config.missing_as_null;
@@ -105,11 +114,30 @@ pub fn expand(cont: &Container, decl: Decl) -> TokenStream {
             }
 
             #typescript_custom_section
+            #value_enum_runtime_export
             #wasm_describe
             #into_wasm_abi
             #from_wasm_abi
             #maybe_deprecated
         };
+    }
+}
+
+// wasm-bindgen cannot export a JavaScript value on its own. It can re-export something Rust
+// imports, and it only keeps that import out of the `.d.ts` when the import is a function.
+// So the enum object is declared as an imported function that nothing ever calls.
+fn expand_value_enum_runtime_export(cont: &Container, decl: &TsValueEnumDecl) -> TokenStream {
+    let js_module = decl.to_js_module_exporting_runtime_object();
+    let exported_name = &decl.id;
+    let never_called_import = format_ident!("__tsify_value_enum_{}", cont.ident());
+
+    quote! {
+        #[wasm_bindgen(inline_js = #js_module)]
+        extern "C" {
+            #[wasm_bindgen(reexport, js_name = #exported_name, skip_typescript)]
+            #[allow(non_snake_case, dead_code)]
+            fn #never_called_import();
+        }
     }
 }
 
